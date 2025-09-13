@@ -1,0 +1,230 @@
+version: '3.8'
+
+services:
+  # PostgreSQL database with PostGIS extension
+  database:
+    image: postgis/postgis:15-3.3
+    container_name: fairmap_db
+    environment:
+      POSTGRES_DB: fairmap
+      POSTGRES_USER: fairmap
+      POSTGRES_PASSWORD: fairmap_secure_password
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fairmap -d fairmap"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for caching and session storage
+  redis:
+    image: redis:7-alpine
+    container_name: fairmap_redis
+    command: redis-server --appendonly yes --requirepass fairmap_redis_password
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Fair Maps API Backend
+  api:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+      target: production
+    container_name: fairmap_api
+    environment:
+      - DATABASE_URL=postgresql://fairmap:fairmap_secure_password@database:5432/fairmap
+      - REDIS_URL=redis://:fairmap_redis_password@redis:6379/0
+      - ENVIRONMENT=production
+      - LOG_LEVEL=INFO
+      - GOOGLE_EARTH_ENGINE_KEY_FILE=/app/secrets/gee-service-account.json
+      - KOBO_API_TOKEN_FILE=/app/secrets/kobo-token.txt
+    volumes:
+      - ./secrets:/app/secrets:ro
+      - api_data:/app/data
+      - model_data:/app/models
+      - ./logs:/app/logs
+    ports:
+      - "8000:8000"
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Nginx reverse proxy and static file server
+  nginx:
+    image: nginx:alpine
+    container_name: fairmap_nginx
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../../maps:/usr/share/nginx/html/maps:ro
+      - ../../dashboard:/usr/share/nginx/html/dashboard:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - api
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Monitoring with Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: fairmap_prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  # Grafana for visualization
+  grafana:
+    image: grafana/grafana:latest
+    container_name: fairmap_grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=fairmap_grafana_admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  # Data processing worker (for background tasks)
+  worker:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+      target: production
+    container_name: fairmap_worker
+    command: ["python", "-m", "src.worker"]
+    environment:
+      - DATABASE_URL=postgresql://fairmap:fairmap_secure_password@database:5432/fairmap
+      - REDIS_URL=redis://:fairmap_redis_password@redis:6379/0
+      - ENVIRONMENT=production
+      - WORKER_TYPE=data_processing
+    volumes:
+      - ./secrets:/app/secrets:ro
+      - api_data:/app/data
+      - model_data:/app/models
+      - ./logs:/app/logs
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ML training worker (for model training)
+  ml_worker:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+      target: production
+    container_name: fairmap_ml_worker
+    command: ["python", "-m", "models.training.worker"]
+    environment:
+      - DATABASE_URL=postgresql://fairmap:fairmap_secure_password@database:5432/fairmap
+      - REDIS_URL=redis://:fairmap_redis_password@redis:6379/0
+      - ENVIRONMENT=production
+      - WORKER_TYPE=ml_training
+    volumes:
+      - ./secrets:/app/secrets:ro
+      - api_data:/app/data
+      - model_data:/app/models
+      - ./logs:/app/logs
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]  # For GPU acceleration
+
+  # Fairness monitoring service
+  fairness_monitor:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile
+      target: production
+    container_name: fairmap_fairness_monitor
+    command: ["python", "-m", "fairness.monitoring.service"]
+    environment:
+      - DATABASE_URL=postgresql://fairmap:fairmap_secure_password@database:5432/fairmap
+      - REDIS_URL=redis://:fairmap_redis_password@redis:6379/0
+      - ENVIRONMENT=production
+      - MONITORING_INTERVAL=3600  # 1 hour
+    volumes:
+      - ./secrets:/app/secrets:ro
+      - api_data:/app/data
+      - model_data:/app/models
+      - ./logs:/app/logs
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  api_data:
+    driver: local
+  model_data:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+
+networks:
+  default:
+    name: fairmap_network
+    driver: bridge

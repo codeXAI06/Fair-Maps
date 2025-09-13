@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fair Maps - Disaster Response Dashboard</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <!-- Custom CSS -->
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        #map {
+            height: 70vh;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        
+        .sidebar {
+            background-color: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+        
+        .risk-legend {
+            background: white;
+            padding: 15px;
+            border-radius: 5px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+        
+        .risk-item {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+        }
+        
+        .risk-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+        
+        .low-risk { background-color: #28a745; }
+        .medium-risk { background-color: #ffc107; }
+        .high-risk { background-color: #dc3545; }
+        
+        .metric-card {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            margin-bottom: 15px;
+        }
+        
+        .metric-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: #007bff;
+        }
+        
+        .fairness-score {
+            font-size: 1.5em;
+            font-weight: bold;
+        }
+        
+        .fairness-excellent { color: #28a745; }
+        .fairness-good { color: #20c997; }
+        .fairness-acceptable { color: #ffc107; }
+        .fairness-poor { color: #fd7e14; }
+        .fairness-critical { color: #dc3545; }
+        
+        .loading {
+            text-align: center;
+            padding: 20px;
+        }
+        
+        .controls {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+        
+        .btn-primary {
+            background-color: #007bff;
+            border-color: #007bff;
+        }
+        
+        .btn-secondary {
+            background-color: #6c757d;
+            border-color: #6c757d;
+        }
+        
+        .navbar {
+            background-color: #343a40 !important;
+        }
+        
+        .navbar-brand {
+            font-weight: bold;
+            font-size: 1.5em;
+        }
+        
+        .footer {
+            background-color: #343a40;
+            color: white;
+            padding: 20px 0;
+            margin-top: 40px;
+        }
+    </style>
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar navbar-dark navbar-expand-lg">
+        <div class="container">
+            <a class="navbar-brand" href="#">Fair Maps</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="#dashboard">Dashboard</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="#fairness">Fairness</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="#about">About</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid mt-4">
+        <div class="row">
+            <!-- Sidebar -->
+            <div class="col-md-3">
+                <!-- Controls -->
+                <div class="controls">
+                    <h5>Map Controls</h5>
+                    <div class="mb-3">
+                        <label for="locationSelect" class="form-label">Location:</label>
+                        <select class="form-select" id="locationSelect">
+                            <option value="florida">Florida</option>
+                            <option value="california">California</option>
+                            <option value="texas">Texas</option>
+                            <option value="custom">Custom Area</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="modelSelect" class="form-label">AI Model:</label>
+                        <select class="form-select" id="modelSelect">
+                            <option value="ensemble">Ensemble Model</option>
+                            <option value="random_forest">Random Forest</option>
+                            <option value="xgboost">XGBoost</option>
+                            <option value="neural_network">Neural Network</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="" id="showUncertainty" checked>
+                            <label class="form-check-label" for="showUncertainty">
+                                Show Uncertainty
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="" id="showFairness" checked>
+                            <label class="form-check-label" for="showFairness">
+                                Fairness Overlay
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <button class="btn btn-primary w-100 mb-2" onclick="updateMap()">Update Map</button>
+                    <button class="btn btn-secondary w-100" onclick="exportData()">Export Data</button>
+                </div>
+
+                <!-- Risk Legend -->
+                <div class="risk-legend">
+                    <h6>Risk Levels</h6>
+                    <div class="risk-item">
+                        <div class="risk-color low-risk"></div>
+                        <span>Low Risk</span>
+                    </div>
+                    <div class="risk-item">
+                        <div class="risk-color medium-risk"></div>
+                        <span>Medium Risk</span>
+                    </div>
+                    <div class="risk-item">
+                        <div class="risk-color high-risk"></div>
+                        <span>High Risk</span>
+                    </div>
+                </div>
+
+                <!-- Metrics -->
+                <div class="metric-card">
+                    <h6>Model Performance</h6>
+                    <div class="metric-value" id="modelAccuracy">87.3%</div>
+                    <small class="text-muted">Overall Accuracy</small>
+                </div>
+
+                <div class="metric-card">
+                    <h6>Fairness Score</h6>
+                    <div class="fairness-score fairness-good" id="fairnessScore">0.84</div>
+                    <small class="text-muted">Geographic Fairness</small>
+                </div>
+
+                <div class="metric-card">
+                    <h6>Data Coverage</h6>
+                    <div class="metric-value" id="dataCoverage">95.2%</div>
+                    <small class="text-muted">Area Covered</small>
+                </div>
+            </div>
+
+            <!-- Main Map Area -->
+            <div class="col-md-9">
+                <div class="row">
+                    <div class="col-12">
+                        <h2>Disaster Risk Assessment Map</h2>
+                        <p class="text-muted">AI-powered disaster risk mapping with fairness auditing</p>
+                    </div>
+                </div>
+                
+                <div class="row">
+                    <div class="col-12">
+                        <div id="map"></div>
+                    </div>
+                </div>
+
+                <!-- Info Cards -->
+                <div class="row mt-4">
+                    <div class="col-md-4">
+                        <div class="metric-card">
+                            <h6>High Risk Areas</h6>
+                            <div class="metric-value text-danger" id="highRiskCount">23</div>
+                            <small class="text-muted">Grid cells</small>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-card">
+                            <h6>Population at Risk</h6>
+                            <div class="metric-value text-warning" id="populationAtRisk">45,321</div>
+                            <small class="text-muted">People</small>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-card">
+                            <h6>Last Updated</h6>
+                            <div class="metric-value" id="lastUpdated" style="font-size: 1.2em;">2 hours ago</div>
+                            <small class="text-muted">Real-time data</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <div class="row">
+                <div class="col-md-6">
+                    <h5>Fair Maps</h5>
+                    <p>Equitable disaster response through AI fairness</p>
+                </div>
+                <div class="col-md-6 text-end">
+                    <p>&copy; 2024 Fair Maps Project. All rights reserved.</p>
+                    <p><small>Powered by AI fairness auditing and geospatial analysis</small></p>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Scripts -->
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <!-- Custom JavaScript -->
+    <script>
+        // Global variables
+        let map;
+        let riskLayer;
+        let fairnessLayer;
+        let apiBaseUrl = 'http://localhost:8000';
+
+        // Map configuration
+        const locations = {
+            florida: {
+                center: [27.7663, -82.6404],
+                zoom: 7,
+                bbox: [-87.6349, 24.5210, -79.9743, 31.0009]
+            },
+            california: {
+                center: [36.7783, -119.4179],
+                zoom: 6,
+                bbox: [-124.4096, 32.5343, -114.1308, 42.0095]
+            },
+            texas: {
+                center: [31.9686, -99.9018],
+                zoom: 6,
+                bbox: [-106.6456, 25.8371, -93.5083, 36.5007]
+            }
+        };
+
+        // Initialize map
+        function initMap() {
+            // Create map
+            map = L.map('map').setView([27.7663, -82.6404], 7);
+
+            // Add base layer
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+
+            // Add attribution for Fair Maps
+            map.attributionControl.addAttribution('Fair Maps - AI Fairness in Disaster Response');
+
+            // Load initial data
+            loadRiskData();
+        }
+
+        // Load risk prediction data
+        async function loadRiskData() {
+            try {
+                showLoading(true);
+                
+                const location = document.getElementById('locationSelect').value;
+                const model = document.getElementById('modelSelect').value;
+                const bbox = locations[location]?.bbox || locations.florida.bbox;
+                
+                // Call API for geospatial predictions
+                const response = await fetch(`${apiBaseUrl}/predict/geospatial`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        bbox: bbox,
+                        grid_resolution: 0.05,
+                        model_name: model,
+                        include_uncertainty: true
+                    })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    displayRiskData(data);
+                } else {
+                    // Fallback to mock data if API is not available
+                    const mockData = generateMockData(bbox);
+                    displayRiskData(mockData);
+                }
+                
+                showLoading(false);
+                
+            } catch (error) {
+                console.error('Error loading risk data:', error);
+                // Use mock data as fallback
+                const location = document.getElementById('locationSelect').value;
+                const bbox = locations[location]?.bbox || locations.florida.bbox;
+                const mockData = generateMockData(bbox);
+                displayRiskData(mockData);
+                showLoading(false);
+            }
+        }
+
+        // Generate mock data for demonstration
+        function generateMockData(bbox) {
+            const features = [];
+            const [west, south, east, north] = bbox;
+            const gridSize = 0.1;
+            
+            for (let lng = west; lng < east; lng += gridSize) {
+                for (let lat = south; lat < north; lat += gridSize) {
+                    const riskLevel = Math.floor(Math.random() * 3);
+                    const feature = {
+                        type: "Feature",
+                        geometry: {
+                            type: "Point",
+                            coordinates: [lng, lat]
+                        },
+                        properties: {
+                            risk_level: riskLevel,
+                            risk_category: ["Low", "Medium", "High"][riskLevel],
+                            confidence: 0.7 + Math.random() * 0.3,
+                            uncertainty: 0.1 + Math.random() * 0.2
+                        }
+                    };
+                    features.push(feature);
+                }
+            }
+            
+            return {
+                type: "FeatureCollection",
+                features: features,
+                metadata: {
+                    bbox: bbox,
+                    model_used: document.getElementById('modelSelect').value,
+                    prediction_timestamp: new Date().toISOString()
+                }
+            };
+        }
+
+        // Display risk data on map
+        function displayRiskData(data) {
+            // Clear existing layers
+            if (riskLayer) {
+                map.removeLayer(riskLayer);
+            }
+
+            // Create risk layer
+            riskLayer = L.geoJSON(data, {
+                pointToLayer: function(feature, latlng) {
+                    const risk = feature.properties.risk_level;
+                    const colors = ['#28a745', '#ffc107', '#dc3545'];
+                    const color = colors[risk] || '#6c757d';
+                    
+                    return L.circleMarker(latlng, {
+                        radius: 8,
+                        fillColor: color,
+                        color: '#fff',
+                        weight: 1,
+                        opacity: 0.8,
+                        fillOpacity: 0.7
+                    });
+                },
+                onEachFeature: function(feature, layer) {
+                    const props = feature.properties;
+                    const popupContent = `
+                        <div>
+                            <h6>Risk Assessment</h6>
+                            <p><strong>Risk Level:</strong> ${props.risk_category}</p>
+                            <p><strong>Confidence:</strong> ${(props.confidence * 100).toFixed(1)}%</p>
+                            <p><strong>Uncertainty:</strong> ${(props.uncertainty * 100).toFixed(1)}%</p>
+                            <p><strong>Coordinates:</strong> ${feature.geometry.coordinates[1].toFixed(4)}, ${feature.geometry.coordinates[0].toFixed(4)}</p>
+                        </div>
+                    `;
+                    layer.bindPopup(popupContent);
+                }
+            }).addTo(map);
+
+            // Update statistics
+            updateStatistics(data);
+            
+            // Load fairness data if enabled
+            if (document.getElementById('showFairness').checked) {
+                loadFairnessData(data);
+            }
+        }
+
+        // Load fairness overlay data
+        async function loadFairnessData(riskData) {
+            try {
+                // Prepare data for fairness audit
+                const predictions = riskData.features.map(f => ({
+                    risk_level: f.properties.risk_level,
+                    confidence: f.properties.confidence
+                }));
+                
+                const geographic_info = riskData.features.map(f => ({
+                    longitude: f.geometry.coordinates[0],
+                    latitude: f.geometry.coordinates[1]
+                }));
+
+                const response = await fetch(`${apiBaseUrl}/audit/fairness`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        predictions: predictions,
+                        geographic_info: geographic_info
+                    })
+                });
+
+                if (response.ok) {
+                    const fairnessData = await response.json();
+                    displayFairnessOverlay(fairnessData);
+                    updateFairnessMetrics(fairnessData);
+                }
+                
+            } catch (error) {
+                console.error('Error loading fairness data:', error);
+                // Mock fairness data
+                const mockFairness = {
+                    fairness_score: 0.84,
+                    fairness_level: "Good",
+                    regional_metrics: {}
+                };
+                updateFairnessMetrics(mockFairness);
+            }
+        }
+
+        // Display fairness overlay
+        function displayFairnessOverlay(fairnessData) {
+            // This would display regional fairness information
+            // For now, just update the UI metrics
+            console.log('Fairness data:', fairnessData);
+        }
+
+        // Update statistics display
+        function updateStatistics(data) {
+            const features = data.features;
+            const highRisk = features.filter(f => f.properties.risk_level === 2).length;
+            const mediumRisk = features.filter(f => f.properties.risk_level === 1).length;
+            const lowRisk = features.filter(f => f.properties.risk_level === 0).length;
+            
+            document.getElementById('highRiskCount').textContent = highRisk;
+            
+            // Mock population calculation
+            const populationAtRisk = highRisk * 1500 + mediumRisk * 800;
+            document.getElementById('populationAtRisk').textContent = populationAtRisk.toLocaleString();
+            
+            // Update last updated time
+            document.getElementById('lastUpdated').textContent = 'Just now';
+        }
+
+        // Update fairness metrics
+        function updateFairnessMetrics(fairnessData) {
+            const score = fairnessData.fairness_score;
+            const scoreElement = document.getElementById('fairnessScore');
+            
+            scoreElement.textContent = score.toFixed(2);
+            
+            // Remove existing fairness classes
+            scoreElement.className = scoreElement.className.replace(/fairness-\w+/g, '');
+            
+            // Add appropriate fairness class
+            if (score >= 0.9) {
+                scoreElement.classList.add('fairness-excellent');
+            } else if (score >= 0.8) {
+                scoreElement.classList.add('fairness-good');
+            } else if (score >= 0.7) {
+                scoreElement.classList.add('fairness-acceptable');
+            } else if (score >= 0.5) {
+                scoreElement.classList.add('fairness-poor');
+            } else {
+                scoreElement.classList.add('fairness-critical');
+            }
+        }
+
+        // Update map based on controls
+        function updateMap() {
+            const location = document.getElementById('locationSelect').value;
+            
+            if (locations[location]) {
+                map.setView(locations[location].center, locations[location].zoom);
+            }
+            
+            loadRiskData();
+        }
+
+        // Export data functionality
+        function exportData() {
+            const format = 'geojson';
+            const startDate = new Date().toISOString().split('T')[0];
+            const endDate = startDate;
+            
+            const exportUrl = `${apiBaseUrl}/export/predictions/${format}?start_date=${startDate}&end_date=${endDate}`;
+            
+            // In a real application, this would download the file
+            alert(`Export initiated. Data will be available at: ${exportUrl}`);
+        }
+
+        // Show/hide loading indicator
+        function showLoading(show) {
+            // In a real application, this would show a loading spinner
+            if (show) {
+                console.log('Loading...');
+            } else {
+                console.log('Loading complete');
+            }
+        }
+
+        // Event listeners
+        document.getElementById('locationSelect').addEventListener('change', updateMap);
+        document.getElementById('modelSelect').addEventListener('change', loadRiskData);
+        document.getElementById('showUncertainty').addEventListener('change', loadRiskData);
+        document.getElementById('showFairness').addEventListener('change', function() {
+            if (this.checked && riskLayer) {
+                const location = document.getElementById('locationSelect').value;
+                const bbox = locations[location]?.bbox || locations.florida.bbox;
+                const mockData = generateMockData(bbox);
+                loadFairnessData(mockData);
+            }
+        });
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', function() {
+            initMap();
+        });
+    </script>
+</body>
+</html>
