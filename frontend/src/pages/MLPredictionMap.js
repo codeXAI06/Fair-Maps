@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import 'leaflet.heat'; // Import the heatmap plugin
 import { Target, Route, AlertTriangle, Brain, RefreshCw } from 'lucide-react';
 
 // Fix for default markers
@@ -11,6 +12,68 @@ L.Icon.Default.mergeOptions({
   iconUrl: require('leaflet/dist/images/marker-icon.png'),
   shadowUrl: require('leaflet/dist/images/marker-shadow.png'),
 });
+
+// Custom HeatmapLayer component for React Leaflet
+const HeatmapLayer = ({ points }) => {
+  const map = useMap();
+  const heatmapRef = useRef(null);
+
+  useEffect(() => {
+    if (!points || points.length === 0) return;
+
+    // Remove existing heatmap layer
+    if (heatmapRef.current) {
+      map.removeLayer(heatmapRef.current);
+    }
+
+    // Convert points to heatmap format [lat, lng, intensity]
+    const heatmapPoints = points
+      .filter(point => point && point.latitude && point.longitude) // Filter out invalid points
+      .map(point => {
+        // Scale intensity based on risk level for better visibility
+        let intensity = 0.3; // Base intensity
+        if (point.risk_level === 'high') {
+          intensity = 1.0;
+        } else if (point.risk_level === 'medium') {
+          intensity = 0.7;
+        } else {
+          intensity = 0.4;
+        }
+        
+        return [
+          point.latitude,
+          point.longitude,
+          intensity
+        ];
+    });
+
+    // Create heatmap layer with enhanced visibility options
+    heatmapRef.current = L.heatLayer(heatmapPoints, {
+      radius: 40, // Larger radius for better coverage
+      blur: 20, // More blur for smoother transitions
+      maxZoom: 18, // Maximum zoom level
+      max: 1.0, // Maximum intensity value
+      minOpacity: 0.3, // Higher minimum opacity for better visibility
+      gradient: {
+        0.0: '#FFA500', // Orange for medium risk (since we filter out low)
+        0.7: '#FF6500', // Red-orange transition
+        1.0: '#FF0000'  // Red for high risk
+      }
+    });
+
+    // Add to map
+    map.addLayer(heatmapRef.current);
+
+    // Cleanup function
+    return () => {
+      if (heatmapRef.current) {
+        map.removeLayer(heatmapRef.current);
+      }
+    };
+  }, [map, points]);
+
+  return null; // This component doesn't render anything visible
+};
 
 // Custom icons for different risk levels
 const createRiskIcon = (riskLevel) => {
@@ -48,6 +111,10 @@ const MLPredictionMap = () => {
   const [loading, setLoading] = useState(false);
   const [mapCenter, setMapCenter] = useState([34.0522, -118.2437]);
   const [mapZoom, setMapZoom] = useState(10);
+  const [indiaHeatmapData, setIndiaHeatmapData] = useState([]);
+  const [showIndiaHeatmap, setShowIndiaHeatmap] = useState(false);
+  const [useHeatmapView, setUseHeatmapView] = useState(true);
+  const [indiaCities, setIndiaCities] = useState([]);
   const mapRef = useRef();
 
   useEffect(() => {
@@ -59,9 +126,17 @@ const MLPredictionMap = () => {
     try {
       const response = await fetch('http://localhost:8000/api/disasters');
       const data = await response.json();
-      setDisasters(data);
+      
+      // Ensure data is an array before setting it
+      if (Array.isArray(data)) {
+        setDisasters(data);
+      } else {
+        console.warn('Disasters API did not return an array:', data);
+        setDisasters([]); // Set to empty array as fallback
+      }
     } catch (error) {
       console.error('Error fetching disasters:', error);
+      setDisasters([]); // Set to empty array on error
     }
   };
 
@@ -95,6 +170,34 @@ const MLPredictionMap = () => {
       setEvacuationRoutes(data.evacuation_routes || []);
     } catch (error) {
       console.error('Error generating predictions:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const generateIndiaHeatmap = async () => {
+    setLoading(true);
+    try {
+      const response = await fetch('http://localhost:8000/api/predictions/india-heatmap?resolution=20');
+      const data = await response.json();
+      
+      if (data.heatmap_data) {
+        setIndiaHeatmapData(data.heatmap_data);
+        setIndiaCities(data.major_cities || []);
+        setShowIndiaHeatmap(true);
+        
+        // Center map on India
+        setMapCenter([20.5937, 78.9629]); // Center of India
+        setMapZoom(5);
+        
+        console.log(`Loaded India heatmap with ${data.heatmap_data.length} total data points`);
+        const mediumHighRiskPoints = data.heatmap_data.filter(point => point.risk_level !== 'low');
+        console.log(`Displaying ${mediumHighRiskPoints.length} medium/high risk points (filtered out ${data.heatmap_data.length - mediumHighRiskPoints.length} low risk points)`);
+        console.log('Risk summary:', data.risk_summary);
+      }
+    } catch (error) {
+      console.error('Error generating India heatmap:', error);
+      alert('Failed to generate India heatmap. Please make sure the ML model is trained.');
     } finally {
       setLoading(false);
     }
@@ -185,6 +288,14 @@ const MLPredictionMap = () => {
               <AlertTriangle className="h-4 w-4 mr-2" />
               Risk Grid
             </button>
+            <button
+              onClick={generateIndiaHeatmap}
+              disabled={loading}
+              className="bg-orange-600 text-white px-4 py-2 rounded-lg hover:bg-orange-700 disabled:opacity-50 flex items-center"
+            >
+              <Brain className="h-4 w-4 mr-2" />
+              India Heatmap
+            </button>
           </div>
         </div>
       </div>
@@ -196,7 +307,7 @@ const MLPredictionMap = () => {
           <StatCard title="Medium Risk Areas" value={mediumRiskCount} color="yellow" />
           <StatCard title="Low Risk Areas" value={lowRiskCount} color="green" />
           <StatCard title="Evacuation Routes" value={evacuationRoutes.length} color="blue" icon={Route} />
-          <StatCard title="Active Disasters" value={disasters.length} color="orange" />
+          <StatCard title="Active Disasters" value={Array.isArray(disasters) ? disasters.length : 0} color="orange" />
         </div>
 
         <div className="flex flex-wrap items-center space-x-4">
@@ -234,6 +345,28 @@ const MLPredictionMap = () => {
               />
               <span className="ml-2 text-sm text-gray-700">Show Evacuation Routes</span>
             </label>
+            
+            <label className="flex items-center">
+              <input
+                type="checkbox"
+                checked={showIndiaHeatmap}
+                onChange={(e) => setShowIndiaHeatmap(e.target.checked)}
+                className="rounded border-gray-300 text-orange-600 shadow-sm focus:border-orange-300 focus:ring focus:ring-orange-200 focus:ring-opacity-50"
+              />
+              <span className="ml-2 text-sm text-gray-700">Show India Heatmap</span>
+            </label>
+            
+            {showIndiaHeatmap && (
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  checked={useHeatmapView}
+                  onChange={(e) => setUseHeatmapView(e.target.checked)}
+                  className="rounded border-gray-300 text-red-600 shadow-sm focus:border-red-300 focus:ring focus:ring-red-200 focus:ring-opacity-50"
+                />
+                <span className="ml-2 text-sm text-gray-700">Use Heatmap View</span>
+              </label>
+            )}
           </div>
         </div>
       </div>
@@ -253,7 +386,7 @@ const MLPredictionMap = () => {
           />
 
           {/* Existing Disasters */}
-          {disasters.map((disaster) => (
+          {Array.isArray(disasters) && disasters.map((disaster) => (
             <Marker
               key={disaster.id}
               position={[disaster.latitude, disaster.longitude]}
@@ -279,7 +412,7 @@ const MLPredictionMap = () => {
           ))}
 
           {/* AI Risk Predictions */}
-          {filteredPredictions.map((prediction, index) => (
+          {filteredPredictions.filter(prediction => prediction && prediction.location && prediction.location.latitude && prediction.location.longitude).map((prediction, index) => (
             <Marker
               key={`prediction-${index}`}
               position={[prediction.location.latitude, prediction.location.longitude]}
@@ -321,7 +454,7 @@ const MLPredictionMap = () => {
           ))}
 
           {/* Risk Grid Visualization */}
-          {showRiskGrid && riskGrid.map((gridPoint, index) => (
+          {showRiskGrid && riskGrid.filter(gridPoint => gridPoint && gridPoint.latitude && gridPoint.longitude).map((gridPoint, index) => (
             <Circle
               key={`grid-${index}`}
               center={[gridPoint.latitude, gridPoint.longitude]}
@@ -343,6 +476,96 @@ const MLPredictionMap = () => {
                 </div>
               </Popup>
             </Circle>
+          ))}
+
+          {/* India Heatmap Visualization */}
+          {showIndiaHeatmap && useHeatmapView && <HeatmapLayer points={indiaHeatmapData.filter(point => point.risk_level !== 'low')} />}
+          
+          {/* India Points Visualization (alternative to heatmap) */}
+          {showIndiaHeatmap && !useHeatmapView && indiaHeatmapData
+            .filter(point => point && point.latitude && point.longitude && point.risk_level !== 'low') // Only show medium and high risk points with valid coordinates
+            .map((point, index) => (
+            <Circle
+              key={`india-point-${index}`}
+              center={[point.latitude, point.longitude]}
+              radius={5000} // Even smaller radius for better visibility
+              fillColor={point.color}
+              fillOpacity={0.8}
+              color={point.color}
+              weight={1}
+              opacity={0.9}
+            >
+              <Popup>
+                <div className="p-2">
+                  <h4 className="font-bold text-orange-600">India Risk Point</h4>
+                  <div className="text-sm space-y-1">
+                    <div className="flex justify-between">
+                      <span>Location:</span>
+                      <span className="font-medium">{point.latitude.toFixed(2)}, {point.longitude.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Risk Level:</span>
+                      <span className={`font-medium ${
+                        point.risk_level === 'high' ? 'text-red-600' :
+                        point.risk_level === 'medium' ? 'text-orange-600' :
+                        'text-yellow-600'
+                      }`}>
+                        {point.risk_level}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Risk Score:</span>
+                      <span className="font-medium">{(point.risk_score * 100).toFixed(1)}%</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Disaster Type:</span>
+                      <span className="font-medium">{point.predicted_disaster_type}</span>
+                    </div>
+                  </div>
+                  <div className="mt-2 text-xs text-gray-500">
+                    AI-powered India-wide analysis
+                  </div>
+                </div>
+              </Popup>
+            </Circle>
+          ))}
+
+          {/* India Major Cities */}
+          {showIndiaHeatmap && indiaCities.filter(city => city && city.latitude && city.longitude).map((city, index) => (
+            <Marker
+              key={`india-city-${index}`}
+              position={[city.latitude, city.longitude]}
+              icon={createRiskIcon(city.risk_level)}
+            >
+              <Popup>
+                <div className="p-2">
+                  <h3 className="font-bold text-lg text-orange-600">{city.city_name}</h3>
+                  <div className="space-y-1 text-sm">
+                    <div className="flex justify-between">
+                      <span>Risk Level:</span>
+                      <span className={`font-medium ${
+                        city.risk_level === 'high' ? 'text-red-600' :
+                        city.risk_level === 'medium' ? 'text-orange-600' :
+                        'text-yellow-600'
+                      }`}>
+                        {city.risk_level}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Risk Score:</span>
+                      <span className="font-medium">{(city.risk_score * 100).toFixed(1)}%</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Predicted Type:</span>
+                      <span className="font-medium">{city.predicted_disaster_type}</span>
+                    </div>
+                  </div>
+                  <div className="mt-2 text-xs text-gray-500">
+                    Major Indian city analysis
+                  </div>
+                </div>
+              </Popup>
+            </Marker>
           ))}
 
           {/* Evacuation Routes */}

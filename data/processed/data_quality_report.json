@@ -1,0 +1,248 @@
+{
+  "generation_timestamp": "2025-09-13T11:14:07.850986",
+  "datasets_processed": 4,
+  "total_training_samples": 1986,
+  "positive_samples": 662,
+  "negative_samples": 1324,
+  "dataset_summary": {
+    "storms": {
+      "records": 477,
+      "columns": [
+        "EVENT_ID",
+        "STATE",
+        "EVENT_TYPE",
+        "BEGIN_DATE",
+        "BEGIN_TIME",
+        "BEGIN_LAT",
+        "BEGIN_LON",
+        "MAGNITUDE",
+        "INJURIES_DIRECT",
+        "INJURIES_INDIRECT",
+        "DEATHS_DIRECT",
+        "DEATHS_INDIRECT",
+        "DAMAGE_PROPERTY",
+        "DAMAGE_CROPS",
+        "EVENT_NARRATIVE",
+        "EPISODE_ID",
+        "WFO"
+      ],
+      "missing_values": {
+        "EVENT_ID": 0,
+        "STATE": 0,
+        "EVENT_TYPE": 0,
+        "BEGIN_DATE": 0,
+        "BEGIN_TIME": 0,
+        "BEGIN_LAT": 0,
+        "BEGIN_LON": 0,
+        "MAGNITUDE": 0,
+        "INJURIES_DIRECT": 0,
+        "INJURIES_INDIRECT": 0,
+        "DEATHS_DIRECT": 0,
+        "DEATHS_INDIRECT": 0,
+        "DAMAGE_PROPERTY": 0,
+        "DAMAGE_CROPS": 0,
+        "EVENT_NARRATIVE": 0,
+        "EPISODE_ID": 0,
+        "WFO": 0
+      },
+      "geographic_coverage": {
+        "min_lat": 26.3778,
+        "max_lat": 42.9893,
+        "min_lon": -120.8937,
+        "max_lon": -72.5909
+      }
+    },
+    "earthquakes": {
+      "records": 185,
+      "columns": [
+        "id",
+        "time",
+        "latitude",
+        "longitude",
+        "depth",
+        "mag",
+        "place",
+        "type",
+        "status",
+        "alert",
+        "tsunami",
+        "sig",
+        "net",
+        "nst",
+        "dmin",
+        "rms",
+        "gap",
+        "updated"
+      ],
+      "missing_values": {
+        "id": 0,
+        "time": 0,
+        "latitude": 0,
+        "longitude": 0,
+        "depth": 0,
+        "mag": 0,
+        "place": 0,
+        "type": 0,
+        "status": 0,
+        "alert": 162,
+        "tsunami": 0,
+        "sig": 0,
+        "net": 0,
+        "nst": 0,
+        "dmin": 0,
+        "rms": 0,
+        "gap": 0,
+        "updated": 0
+      },
+      "geographic_coverage": {
+        "min_lat": 32.3858,
+        "max_lat": 61.6886,
+        "min_lon": -150.3521,
+        "max_lon": -79.7651
+      }
+    },
+    "census": {
+      "records": 129,
+      "columns": [
+        "STATE",
+        "COUNTY",
+        "FIPS",
+        "STATE_NAME",
+        "COUNTY_NAME",
+        "TOTAL_POPULATION",
+        "MEDIAN_HOUSEHOLD_INCOME",
+        "TOTAL_HOUSING_UNITS",
+        "OWNER_OCCUPIED",
+        "RENTER_OCCUPIED",
+        "MALE_POPULATION",
+        "FEMALE_POPULATION",
+        "WHITE_POPULATION",
+        "BLACK_POPULATION",
+        "HISPANIC_POPULATION",
+        "ASIAN_POPULATION",
+        "HIGH_SCHOOL_GRAD",
+        "COLLEGE_GRAD",
+        "POVERTY_RATE",
+        "UNEMPLOYMENT_RATE",
+        "MEDIAN_AGE",
+        "DENSITY_PER_SQ_MILE"
+      ],
+      "missing_values": {
+        "STATE": 0,
+        "COUNTY": 0,
+        "FIPS": 0,
+        "STATE_NAME": 0,
+        "COUNTY_NAME": 0,
+        "TOTAL_POPULATION": 0,
+        "MEDIAN_HOUSEHOLD_INCOME": 0,
+        "TOTAL_HOUSING_UNITS": 0,
+        "OWNER_OCCUPIED": 0,
+        "RENTER_OCCUPIED": 0,
+        "MALE_POPULATION": 0,
+        "FEMALE_POPULATION": 0,
+        "WHITE_POPULATION": 0,
+        "BLACK_POPULATION": 0,
+        "HISPANIC_POPULATION": 0,
+        "ASIAN_POPULATION": 0,
+        "HIGH_SCHOOL_GRAD": 0,
+        "COLLEGE_GRAD": 0,
+        "POVERTY_RATE": 0,
+        "UNEMPLOYMENT_RATE": 0,
+        "MEDIAN_AGE": 0,
+        "DENSITY_PER_SQ_MILE": 0
+      },
+      "geographic_coverage": {}
+    },
+    "infrastructure": {
+      "records": 114000,
+      "columns": [
+        "id",
+        "type",
+        "name",
+        "latitude",
+        "longitude",
+        "capacity",
+        "accessibility",
+        "operational_hours",
+        "contact_phone",
+        "last_updated"
+      ],
+      "missing_values": {
+        "id": 0,
+        "type": 0,
+        "name": 0,
+        "latitude": 0,
+        "longitude": 0,
+        "capacity": 0,
+        "accessibility": 0,
+        "operational_hours": 0,
+        "contact_phone": 0,
+        "last_updated": 0
+      },
+      "geographic_coverage": {
+        "min_lat": 25.0,
+        "max_lat": 49.9999,
+        "min_lon": -124.9994,
+        "max_lon": -65.0025
+      }
+    }
+  },
+  "quality_metrics": {
+    "completeness": 1.0,
+    "geographic_distribution": {
+      "lat_range": 36.68043692026791,
+      "lon_range": 85.3279715028271
+    },
+    "disaster_type_distribution": {
+      "none": 1324,
+      "earthquake": 196,
+      "thunderstorm": 141,
+      "tornado": 130,
+      "flood": 69,
+      "hurricane": 53,
+      "drought": 35,
+      "winter_storm": 27,
+      "wildfire": 11
+    },
+    "severity_distribution": {
+      "none": 1324,
+      "low": 234,
+      "high": 231,
+      "medium": 197
+    }
+  },
+  "bias_analysis": {
+    "geographic_bias": {
+      "regional_distribution": {
+        "northeast": 8.357348703170029,
+        "southeast": 10.518731988472622,
+        "midwest": 14.793467819404418,
+        "west": 30.211335254562922,
+        "southwest": 36.119116234390006
+      },
+      "geographic_concentration": 27.761767531219977,
+      "bias_score": 0.7686170212765957
+    },
+    "temporal_bias": {
+      "temporal_coverage": "Generated data covers recent years with seasonal patterns",
+      "seasonal_bias": "Incorporated seasonal factors for different disaster types",
+      "bias_score": 0.2
+    },
+    "type_bias": {
+      "type_distribution": {
+        "none": 66.66666666666666,
+        "earthquake": 9.86908358509567,
+        "thunderstorm": 7.099697885196375,
+        "tornado": 6.545820745216516,
+        "flood": 3.474320241691843,
+        "hurricane": 2.6686807653575024,
+        "drought": 1.7623363544813697,
+        "winter_storm": 1.3595166163141994,
+        "wildfire": 0.5538771399798591
+      },
+      "most_represented": "none",
+      "least_represented": "wildfire",
+      "bias_score": 0.9916918429003021
+    }
+  }
+}

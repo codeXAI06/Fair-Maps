@@ -1,0 +1,28 @@
+{
+  "accuracy_metrics": {
+    "disaster_prediction_accuracy": 0.598,
+    "disaster_prediction_auc": 0.5725564236111111,
+    "risk_prediction_mse": 0.08517229963016763,
+    "evacuation_priority_mse": 0.12395747718282352
+  },
+  "bias_metrics": {
+    "economic_bias": {
+      "high_income_accuracy": 0.624,
+      "low_income_accuracy": 0.572,
+      "accuracy_gap": 0.052000000000000046
+    },
+    "geographic_bias": {
+      "urban_accuracy": 0.9782608695652174,
+      "rural_accuracy": 0.5796645702306079,
+      "accuracy_gap": 0.3985962993346095
+    },
+    "population_density_bias": {
+      "high_density_risk": 0.6845426852917614,
+      "low_density_risk": 0.40912175247955174,
+      "risk_gap": 0.2754209328122097
+    },
+    "overall_fairness_score": 0.6014037006653905
+  },
+  "timestamp": "2025-09-13T10:31:58.206244",
+  "is_trained": false
+}

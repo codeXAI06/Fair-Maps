@@ -1,0 +1,34 @@
+{
+  "risk_weights": {
+    "latitude": 0.1848341232227488,
+    "longitude": 0.15402843601895735,
+    "distance_to_coast": 0.24644549763033177,
+    "population_density": 0.02843601895734597,
+    "historical_risk": 0.04739336492890995,
+    "seasonal_factor": 0.1848341232227488,
+    "elevation_proxy": 0.15402843601895735
+  },
+  "prediction_accuracy": {
+    "overall_accuracy": 0.8566666666666666,
+    "precision": 0.8366666666666666,
+    "recall": 0.8166666666666665,
+    "f1_score": 0.8266666666666665,
+    "data_source": "real_datasets",
+    "training_samples": 1986,
+    "positive_samples": 662
+  },
+  "bias_metrics": {
+    "economic_bias": 0.1,
+    "geographic_bias": 0.05,
+    "population_bias": 0.1,
+    "disaster_type_bias": 0.2975075528700906,
+    "overall_fairness_score": 0.8631231117824774,
+    "bias_analysis": {
+      "geographic_coverage": 1.0,
+      "disaster_type_diversity": 9,
+      "sample_balance": 0.3333333333333333
+    }
+  },
+  "is_trained": true,
+  "timestamp": "2025-09-13T11:28:41.972818"
+}

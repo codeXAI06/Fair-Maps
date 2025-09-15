@@ -9,17 +9,96 @@ import logging
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 import uvicorn
+from pydantic import BaseModel
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 # Import our modules
 from database import Base, DisasterEvent, WeatherData, PopulationData, EvacuationRoute, SafeZone
 from twitter_monitor import TwitterMonitor
 from weather_service import WeatherService
 from routing_service import RoutingService
-from models.disaster_prediction import DisasterPredictionModel
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# India geographic constants
+INDIA_BOUNDS = {
+    "north": 37.0,
+    "south": 6.0,
+    "east": 97.4,
+    "west": 68.0
+}
+
+INDIA_MAJOR_CITIES = [
+    {"name": "Mumbai", "lat": 19.0760, "lon": 72.8777},
+    {"name": "Delhi", "lat": 28.7041, "lon": 77.1025},
+    {"name": "Bangalore", "lat": 12.9716, "lon": 77.5946},
+    {"name": "Hyderabad", "lat": 17.3850, "lon": 78.4867},
+    {"name": "Chennai", "lat": 13.0827, "lon": 80.2707},
+    {"name": "Kolkata", "lat": 22.5726, "lon": 88.3639},
+    {"name": "Pune", "lat": 18.5204, "lon": 73.8567},
+    {"name": "Ahmedabad", "lat": 23.0225, "lon": 72.5714},
+    {"name": "Jaipur", "lat": 26.9124, "lon": 75.7873},
+    {"name": "Surat", "lat": 21.1702, "lon": 72.8311},
+    {"name": "Lucknow", "lat": 26.8467, "lon": 80.9462},
+    {"name": "Kanpur", "lat": 26.4499, "lon": 80.3319},
+    {"name": "Nagpur", "lat": 21.1458, "lon": 79.0882},
+    {"name": "Indore", "lat": 22.7196, "lon": 75.8577},
+    {"name": "Thane", "lat": 19.2183, "lon": 72.9781},
+    {"name": "Bhopal", "lat": 23.2599, "lon": 77.4126},
+    {"name": "Visakhapatnam", "lat": 17.6868, "lon": 83.2185},
+    {"name": "Pimpri-Chinchwad", "lat": 18.6298, "lon": 73.7997},
+    {"name": "Patna", "lat": 25.5941, "lon": 85.1376},
+    {"name": "Vadodara", "lat": 22.3072, "lon": 73.1812}
+]
+
+# Try to import ML model, fallback if dependencies missing
+try:
+    from models.disaster_prediction_simple import DisasterPredictionModel
+    ML_AVAILABLE = True
+    logger.info("Using simple ML model (no scikit-learn dependency)")
+except ImportError as e:
+    logger.warning(f"ML dependencies not available: {e}. Using fallback predictions.")
+    ML_AVAILABLE = False
+    
+    # Simple fallback model
+    class FallbackPredictionModel:
+        def __init__(self):
+            self.is_trained = False
+            self.bias_metrics = {}
+            self.prediction_accuracy = {}
+        
+        def predict_disaster_risk(self, locations):
+            import random
+            results = []
+            for lat, lon in locations:
+                risk_score = min(0.9, random.uniform(0.1, 0.8))
+                risk_level = "high" if risk_score > 0.7 else "medium" if risk_score > 0.4 else "low"
+                
+                results.append({
+                    "location": {"latitude": lat, "longitude": lon},
+                    "disaster_probability": risk_score,
+                    "risk_score": risk_score,
+                    "risk_level": risk_level,
+                    "predicted_disaster_type": "general",
+                    "model_status": "fallback"
+                })
+            return results
+        
+        def train_models(self, db_session=None, use_real_datasets: bool = False):
+            return {"status": "fallback", "message": "ML dependencies not available"}
+        
+        def generate_evacuation_routes(self, locations):
+            return []
+
+# Pydantic models for request validation
+class LocationInput(BaseModel):
+    latitude: float
+    longitude: float
+
+class DisasterRiskRequest(BaseModel):
+    locations: List[LocationInput]
+    include_evacuation: bool = True
 
 # Database setup
 DATABASE_URL = "sqlite:///./disaster_response.db"
@@ -30,7 +109,12 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 twitter_monitor = None
 weather_service = WeatherService()
 routing_service = RoutingService()
-disaster_prediction_model = DisasterPredictionModel()
+
+# Initialize ML model with fallback
+if ML_AVAILABLE:
+    disaster_prediction_model = DisasterPredictionModel()
+else:
+    disaster_prediction_model = FallbackPredictionModel()
 
 # WebSocket connections manager
 class ConnectionManager:
@@ -689,34 +773,45 @@ async def train_prediction_models(db: Session = Depends(get_db)):
 async def get_prediction_model_status():
     """Check disaster prediction model status"""
     return {
-        "disaster_classifier_ready": disaster_prediction_model.disaster_classifier is not None,
-        "risk_predictor_ready": disaster_prediction_model.risk_predictor is not None,
-        "evacuation_optimizer_ready": disaster_prediction_model.evacuation_optimizer is not None,
+        "disaster_classifier_ready": disaster_prediction_model.is_trained,
+        "risk_predictor_ready": disaster_prediction_model.is_trained,
+        "evacuation_optimizer_ready": disaster_prediction_model.is_trained,
         "is_trained": disaster_prediction_model.is_trained,
         "accuracy_metrics": disaster_prediction_model.prediction_accuracy,
         "bias_metrics": disaster_prediction_model.bias_metrics,
-        "model_directory": disaster_prediction_model.model_dir
+        "model_directory": disaster_prediction_model.model_dir,
+        "model_type": "SimpleMLPredictor",
+        "data_source": disaster_prediction_model.prediction_accuracy.get("data_source", "unknown") if disaster_prediction_model.prediction_accuracy else "not_trained",
+        "enhanced_with_real_data": True if hasattr(disaster_prediction_model, 'prediction_accuracy') and disaster_prediction_model.prediction_accuracy.get("data_source") == "real_datasets" else False
+    }
+
+# Test endpoint for debugging
+@app.get("/api/test")
+async def test_endpoint():
+    """Simple test endpoint to verify API is working"""
+    return {
+        "status": "ok", 
+        "timestamp": datetime.utcnow().isoformat(),
+        "ml_available": ML_AVAILABLE,
+        "model_trained": disaster_prediction_model.is_trained
     }
 
 @app.post("/api/predictions/disaster-risk")
-async def predict_disaster_risk(
-    locations: List[Dict[str, float]],
-    include_evacuation: bool = True
-):
+async def predict_disaster_risk(request: DisasterRiskRequest):
     """
     Predict disaster risk for multiple locations
     Returns ML-powered risk assessment and evacuation routes
     """
     try:
         # Convert input format
-        location_tuples = [(loc["latitude"], loc["longitude"]) for loc in locations]
+        location_tuples = [(loc.latitude, loc.longitude) for loc in request.locations]
         
         # Get ML predictions
         risk_predictions = disaster_prediction_model.predict_disaster_risk(location_tuples)
         
         # Generate evacuation routes for high-risk locations
         evacuation_routes = []
-        if include_evacuation:
+        if request.include_evacuation:
             high_risk_locations = [pred for pred in risk_predictions if pred["risk_score"] > 0.4]
             if high_risk_locations:
                 evacuation_routes = disaster_prediction_model.generate_evacuation_routes(high_risk_locations)
@@ -790,6 +885,150 @@ async def generate_risk_map(
         logger.error(f"Risk map generation failed: {e}")
         raise HTTPException(status_code=500, detail=f"Risk map generation failed: {str(e)}")
 
+def is_point_in_india_landmass(lat, lon):
+    """
+    Simple geographic filter to exclude ocean points around India
+    This is a basic approximation to filter out major ocean areas
+    """
+    # Exclude Arabian Sea (western coast)
+    if lon < 70.0 and lat < 25.0:
+        return False
+    
+    # Exclude Bay of Bengal (far eastern points)
+    if lon > 94.0 and lat < 20.0:
+        return False
+    
+    # Exclude Indian Ocean (southern points)
+    if lat < 8.0:
+        return False
+    
+    # Exclude points too far north (beyond India's northern border)
+    if lat > 37.0:
+        return False
+    
+    # Exclude points too far west (Arabian Sea)
+    if lon < 68.0:
+        return False
+    
+    # Exclude points too far east (beyond India's eastern border)
+    if lon > 97.5:
+        return False
+    
+    # Additional filters for specific regions
+    # Exclude Maldives area
+    if lat < 10.0 and lon < 75.0:
+        return False
+    
+    # Exclude Sri Lanka area
+    if lat < 10.0 and lon > 79.0 and lon < 82.0:
+        return False
+    
+    return True
+
+@app.get("/api/predictions/india-heatmap")
+async def get_india_heatmap(resolution: int = 20):
+    """
+    Generate comprehensive disaster risk heatmap for India
+    Returns grid of risk predictions across entire India territory (land areas only)
+    """
+    try:
+        import numpy as np
+        
+        if not ML_AVAILABLE or not disaster_prediction_model or not disaster_prediction_model.is_trained:
+            raise HTTPException(status_code=503, detail="ML model not available or not trained")
+        
+        # Use India geographic bounds
+        bounds = INDIA_BOUNDS
+        
+        # Generate comprehensive grid points across India
+        lat_points = np.linspace(bounds["south"], bounds["north"], resolution)
+        lon_points = np.linspace(bounds["west"], bounds["east"], resolution)
+        
+        # Filter grid points to include only land areas
+        grid_locations = []
+        for lat in lat_points:
+            for lon in lon_points:
+                if is_point_in_india_landmass(lat, lon):
+                    grid_locations.append((lat, lon))
+        
+        # Get risk predictions for all grid points
+        logger.info(f"Generating India heatmap for {len(grid_locations)} grid points")
+        risk_predictions = disaster_prediction_model.predict_disaster_risk(grid_locations)
+        
+        # Format heatmap data with color coding
+        heatmap_data = []
+        risk_summary = {"high": 0, "medium": 0, "low": 0}
+        
+        for i, prediction in enumerate(risk_predictions):
+            lat_idx = i // resolution
+            lon_idx = i % resolution
+            
+            # Determine color based on risk level
+            risk_level = prediction["risk_level"]
+            risk_summary[risk_level] += 1
+            
+            if risk_level == "high":
+                color = "#FF0000"  # Red for high risk
+                opacity = 0.8
+            elif risk_level == "medium":
+                color = "#FFA500"  # Orange for medium risk
+                opacity = 0.6
+            else:
+                color = "#FFFF00"  # Yellow for low risk
+                opacity = 0.4
+            
+            heatmap_data.append({
+                "latitude": prediction["location"]["latitude"],
+                "longitude": prediction["location"]["longitude"],
+                "risk_score": prediction["risk_score"],
+                "disaster_probability": prediction["disaster_probability"],
+                "risk_level": risk_level,
+                "predicted_disaster_type": prediction["predicted_disaster_type"],
+                "color": color,
+                "opacity": opacity,
+                "grid_position": {"lat_idx": lat_idx, "lon_idx": lon_idx}
+            })
+        
+        # Add major cities data for reference
+        city_risks = []
+        city_locations = [(city["lat"], city["lon"]) for city in INDIA_MAJOR_CITIES]
+        city_predictions = disaster_prediction_model.predict_disaster_risk(city_locations)
+        
+        for i, city in enumerate(INDIA_MAJOR_CITIES):
+            prediction = city_predictions[i]
+            city_risks.append({
+                "city_name": city["name"],
+                "latitude": city["lat"],
+                "longitude": city["lon"],
+                "risk_score": prediction["risk_score"],
+                "risk_level": prediction["risk_level"],
+                "predicted_disaster_type": prediction["predicted_disaster_type"]
+            })
+        
+        return {
+            "heatmap_data": heatmap_data,
+            "major_cities": city_risks,
+            "risk_summary": risk_summary,
+            "metadata": {
+                "country": "India",
+                "bounds": bounds,
+                "resolution": resolution,
+                "total_points": len(heatmap_data),
+                "coverage_area_km2": ((bounds["north"] - bounds["south"]) * 111) * ((bounds["east"] - bounds["west"]) * 111 * np.cos(np.radians((bounds["north"] + bounds["south"]) / 2))),
+                "model_accuracy": disaster_prediction_model.prediction_accuracy if hasattr(disaster_prediction_model, 'prediction_accuracy') else "N/A",
+                "color_coding": {
+                    "high_risk": "#FF0000 (Red)",
+                    "medium_risk": "#FFA500 (Orange)", 
+                    "low_risk": "#FFFF00 (Yellow)"
+                }
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"India heatmap generation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"India heatmap generation failed: {str(e)}")
+
+
 @app.get("/api/analytics/model-performance")
 async def get_model_performance():
     """Get comprehensive model performance analytics"""
@@ -834,6 +1073,169 @@ async def websocket_endpoint(websocket: WebSocket):
             await manager.send_personal_message(f"Echo: {data}", websocket)
     except WebSocketDisconnect:
         manager.disconnect(websocket)
+
+# Enhanced Dataset Management Endpoints
+
+@app.post("/api/datasets/upload")
+async def upload_dataset(
+    dataset_type: str,
+    file_content: str,
+    filename: str,
+    db: Session = Depends(get_db)
+):
+    """
+    Upload and process external datasets for enhanced ML training
+    Supports NOAA, USGS, Census, and custom disaster datasets
+    """
+    try:
+        # Import DatasetManager
+        import sys
+        import os
+        parent_dir = os.path.dirname(os.path.dirname(__file__))
+        sys.path.append(parent_dir)
+        
+        from data_manager import DatasetManager
+        
+        # Explicitly pass the parent directory as project root
+        dataset_manager = DatasetManager(project_root=parent_dir)
+        
+        # Save uploaded file
+        file_path = dataset_manager.raw_dir / "disasters" / filename
+        with open(file_path, 'w', encoding='utf-8') as f:
+            f.write(file_content)
+        
+        # Process the dataset
+        integration_results = dataset_manager.integrate_disaster_dataset(
+            str(file_path), 
+            dataset_type, 
+            db
+        )
+        
+        return {
+            "status": "success",
+            "message": f"Dataset {filename} uploaded and processed successfully",
+            "integration_results": integration_results,
+            "timestamp": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"Dataset upload failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Dataset upload failed: {str(e)}")
+
+@app.post("/api/datasets/generate-training-data")
+async def generate_training_data():
+    """
+    Generate comprehensive training dataset from all available sources
+    Includes NOAA storm data, USGS earthquakes, Census demographics, and infrastructure
+    """
+    try:
+        import sys
+        import os
+        parent_dir = os.path.dirname(os.path.dirname(__file__))
+        sys.path.append(parent_dir)
+        
+        from data_manager import DatasetManager
+        
+        # Explicitly pass the parent directory as project root
+        dataset_manager = DatasetManager(project_root=parent_dir)
+        
+        # Process all datasets and create training data
+        results = dataset_manager.process_datasets_for_training()
+        
+        return {
+            "status": "success",
+            "message": "Training datasets generated successfully",
+            "training_data_path": results['training_data'],
+            "quality_report_path": results['quality_report'],
+            "datasets_processed": results['datasets'],
+            "timestamp": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"Training data generation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Training data generation failed: {str(e)}")
+
+@app.post("/api/datasets/retrain-with-real-data") 
+async def retrain_with_real_data(db: Session = Depends(get_db)):
+    """
+    Retrain ML models using real datasets for enhanced accuracy and bias detection
+    """
+    try:
+        # Retrain the model with real datasets
+        training_results = disaster_prediction_model.train_models(db, use_real_datasets=True)
+        
+        return {
+            "status": "success",
+            "message": "Model retrained with real datasets",
+            "training_results": training_results,
+            "model_performance": {
+                "is_trained": disaster_prediction_model.is_trained,
+                "accuracy_metrics": disaster_prediction_model.prediction_accuracy,
+                "bias_metrics": disaster_prediction_model.bias_metrics
+            },
+            "timestamp": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"Model retraining failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Model retraining failed: {str(e)}")
+
+@app.get("/api/datasets/available-sources")
+async def get_available_data_sources():
+    """
+    Get information about available data sources and their status
+    """
+    try:
+        import sys
+        import os
+        parent_dir = os.path.dirname(os.path.dirname(__file__))
+        sys.path.append(parent_dir)
+        
+        from data_manager import DatasetManager
+        
+        # Explicitly pass the parent directory as project root
+        dataset_manager = DatasetManager(project_root=parent_dir)
+        
+        # Check what datasets are available
+        available_datasets = {}
+        
+        # Check raw data directories
+        for dataset_type in ['disasters', 'demographics', 'geospatial']:
+            dataset_dir = dataset_manager.raw_dir / dataset_type
+            if dataset_dir.exists():
+                files = list(dataset_dir.glob('*.csv')) + list(dataset_dir.glob('*.json'))
+                available_datasets[dataset_type] = {
+                    'files': [f.name for f in files],
+                    'count': len(files),
+                    'total_size_mb': sum(f.stat().st_size for f in files) / (1024*1024) if files else 0
+                }
+            else:
+                available_datasets[dataset_type] = {'files': [], 'count': 0, 'total_size_mb': 0}
+        
+        # Check processed training data
+        training_data_path = dataset_manager.processed_dir / "training" / "combined_training_data.csv"
+        training_data_available = training_data_path.exists()
+        
+        return {
+            "status": "success",
+            "available_datasets": available_datasets,
+            "training_data_ready": training_data_available,
+            "data_sources": {
+                "supported_formats": ["CSV", "JSON", "GeoJSON", "Excel"],
+                "supported_types": ["NOAA Storm Events", "USGS Earthquakes", "Census Demographics", "Custom Disaster Data"],
+                "recommended_sources": [
+                    {"name": "NOAA Storm Events", "url": "https://www.ncdc.noaa.gov/stormevents/"},
+                    {"name": "USGS Earthquake Catalog", "url": "https://earthquake.usgs.gov/earthquakes/search/"},
+                    {"name": "FEMA Disaster Declarations", "url": "https://www.fema.gov/openfema-data-page/"},
+                    {"name": "US Census Demographics", "url": "https://api.census.gov/data.html"}
+                ]
+            },
+            "timestamp": datetime.utcnow().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"Failed to get data sources: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to get data sources: {str(e)}")
 
 if __name__ == "__main__":
     # Load environment variables
